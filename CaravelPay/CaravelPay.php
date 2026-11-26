@@ -24,10 +24,10 @@ use Illuminate\Support\Facades\DB;
  * wallet, minus the 2% Caravel fee. pay() returns the hosted checkout URL; webhook() verifies, re-fetches the
  * checkout and records the payment with ExtensionHelper::addPayment().
  */
-#[ExtensionMeta(name: 'Caravel Pay', description: 'Card, Apple Pay, Google Pay and USDC. Payouts go to your Polygon wallet, minus the 2% Caravel fee.', version: '1.2.1', author: 'Caravel Pay', url: 'https://caravelpay.app/docs/integrations.html#paymenter')]
+#[ExtensionMeta(name: 'Caravel Pay', description: 'Card, Apple Pay, Google Pay and USDC. Payouts go to your Polygon wallet, minus the 2% Caravel fee.', version: '1.2.2', author: 'Caravel Pay', url: 'https://caravelpay.app/docs/integrations.html#paymenter')]
 class CaravelPay extends Gateway
 {
-    const VERSION = '1.2.1';
+    const VERSION = '1.2.2';
 
     public function boot()
     {
@@ -71,13 +71,31 @@ class CaravelPay extends Gateway
         ];
     }
 
+    /** Gateway created: connect now, matching EditGateway::updated(). */
+    public function enabled($extension = null)
+    {
+        $this->connectOnSave();
+    }
+
     /** Settings saved: connect now, so problems show up here rather than at the first payment. */
-    public function updated()
+    public function updated($extension = null)
+    {
+        $this->connectOnSave();
+    }
+
+    private function connectOnSave(): void
     {
         try {
             $this->caravel()->ensureConnected();
         } catch (ConnectException $e) {
             (new PaymenterLedger())->log('error', 'Connecting to Caravel Pay failed: ' . $e->getMessage());
+            if (class_exists(\Filament\Notifications\Notification::class)) {
+                \Filament\Notifications\Notification::make()
+                    ->title('Caravel Pay connection failed')
+                    ->body($e->getMessage())
+                    ->danger()
+                    ->send();
+            }
         }
     }
 
