@@ -32,6 +32,10 @@ The client picks Caravel Pay on an invoice and is redirected to the hosted check
 
 Failed deliveries answer `401` or `503`, and Caravel Pay retries them for up to 24 hours. Recurring invoices are paid one by one; there are no automatic charges.
 
+## Test mode
+
+From version 1.2.3: turn on **Test mode** to create test checkouts with no real payment. The payment page shows a test panel instead of payment options (pay in full, pay part, pay after expiry, let it expire), and the same signed webhooks arrive, marked as test. A test checkout never marks an order or invoice paid: it is noted "TEST — not paid". While test mode is on, only staff accounts (users with a role) see Caravel Pay. Turn it off before taking real payments. See https://caravelpay.app/docs/test-mode
+
 ## Switching from PayGate
 
 PayGate's Paymenter gateway can stay installed while you switch. Add the Caravel Pay gateway with the same Polygon wallet, then disable PayGate once its open invoices are settled. There is no tolerance setting: a short payment is `underpaid` and never marks the invoice paid.

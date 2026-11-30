@@ -24,10 +24,10 @@ use Illuminate\Support\Facades\DB;
  * wallet, minus the 2% Caravel fee. pay() returns the hosted checkout URL; webhook() verifies, re-fetches the
  * checkout and records the payment with ExtensionHelper::addPayment().
  */
-#[ExtensionMeta(name: 'Caravel Pay', description: 'Card, Apple Pay, Google Pay and USDC. Payouts go to your Polygon wallet, minus the 2% Caravel fee.', version: '1.2.2', author: 'Caravel Pay', url: 'https://caravelpay.app/docs/integrations.html#paymenter')]
+#[ExtensionMeta(name: 'Caravel Pay', description: 'Card, Apple Pay, Google Pay and USDC. Payouts go to your Polygon wallet, minus the 2% Caravel fee.', version: '1.2.3', author: 'Caravel Pay', url: 'https://caravelpay.app/docs/integrations.html#paymenter')]
 class CaravelPay extends Gateway
 {
-    const VERSION = '1.2.2';
+    const VERSION = '1.2.3';
 
     public function boot()
     {
@@ -68,6 +68,14 @@ class CaravelPay extends Gateway
                 'description' => Currency::bufferHelp(),
                 'required' => false,
             ],
+            // 1.2.3: test checkouts in the sandbox (no real payment).
+            [
+                'name' => 'test_mode',
+                'label' => 'Test mode',
+                'type' => 'checkbox',
+                'description' => 'Create test checkouts (no real payment). The payment page shows a test panel instead of payment options, and Paymenter gets the same signed webhooks, marked as test; a test checkout never marks an invoice paid. While it is on, only staff accounts (with an admin role) see Caravel Pay. Turn it off before taking real payments.',
+                'required' => false,
+            ],
         ];
     }
 
@@ -102,7 +110,31 @@ class CaravelPay extends Gateway
     /** Offered for invoices in US dollars and in the currencies Caravel Pay converts (EUR, GBP, SEK, JPY and more). */
     public function canUseGateway($total, $currency, $type, $items = [])
     {
+        // Test mode (1.2.3): only staff see it, so a client never reaches a test checkout.
+        if ($this->testMode() && !self::isStaff()) {
+            return false;
+        }
         return Currency::isSupported(Currency::code($currency));
+    }
+
+    /** Test mode: the setting as saved (a ticked checkbox). */
+    public function testMode(): bool
+    {
+        return in_array((string) $this->config('test_mode'), ['1', 'on', 'true', 'yes'], true);
+    }
+
+    /** A logged-in staff account: Paymenter gives admin users a role (clients have none). */
+    public static function isStaff(): bool
+    {
+        if (defined('CARAVEL_PAY_TESTING') && isset($GLOBALS['caravel_staff'])) {
+            return (bool) $GLOBALS['caravel_staff'];
+        }
+        try {
+            $user = function_exists('auth') ? auth()->user() : null;
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return null !== $user && !empty($user->role_id);
     }
 
     /**
@@ -110,6 +142,9 @@ class CaravelPay extends Gateway
      */
     public function pay(Invoice $invoice, $total)
     {
+        if ($this->testMode() && !self::isStaff()) {
+            throw new DisplayException('This payment method is not available yet.');
+        }
         $ledger = new PaymenterLedger();
         $state = $ledger->invoice((string) $invoice->id);
         // US dollars are charged as they are; another supported currency is converted by Caravel Pay at checkout
@@ -150,6 +185,7 @@ class CaravelPay extends Gateway
             'fee_mode' => (string) $this->config('fee_mode'),
             // The margin on the converted amount of an invoice in another currency (default 0).
             'fx_buffer' => (string) $this->config('fx_buffer'),
+            'test_mode' => $this->testMode(),
             'site_url' => $site,
             'callback_url' => route('extensions.gateways.caravelpay.webhook'),
         ];
